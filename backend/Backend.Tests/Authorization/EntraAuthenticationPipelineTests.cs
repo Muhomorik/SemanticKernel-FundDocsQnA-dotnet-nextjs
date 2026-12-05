@@ -4,6 +4,8 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 
 using Backend.API.ApplicationCore.DTOs;
+using Backend.API.ApplicationCore.DTOs.FundLatestNav;
+using Backend.API.ApplicationCore.Services;
 using Backend.API.Authorization;
 using Backend.API.Configuration;
 using Backend.API.Controllers;
@@ -16,6 +18,8 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
+
+using Moq;
 
 namespace Backend.Tests.Authorization;
 
@@ -31,6 +35,7 @@ public class EntraAuthenticationPipelineTests
     private const string TenantId = "00000000-0000-0000-0000-00000000000a";
     private const string ClientId = "00000000-0000-0000-0000-00000000000b";
     private const string WhoAmIPath = "/api/entra/whoami";
+    private const string FundNavLatestPath = "/api/fund-nav/latest";
     private const string PublicPath = "/public";
 
     private static readonly string Issuer = $"https://login.microsoftonline.com/{TenantId}/v2.0";
@@ -61,6 +66,21 @@ public class EntraAuthenticationPipelineTests
             .AddControllers()
             .AddApplicationPart(typeof(EntraAuthController).Assembly);
         builder.Services.AddEntraAuthentication(new EntraOptions { TenantId = tenantId, ClientId = clientId });
+
+        // Dependencies of FundNavController (the data itself is covered by its own tests)
+        builder.Services.AddSingleton(new BackendOptions
+        {
+            EmbeddingsFilePath = "test.json",
+            OpenAIApiKey = "test-key",
+            OpenAIEmbeddingModel = "text-embedding-3-small",
+            MemoryCollectionName = "test",
+            AzureSqlConnectionString = "Server=test;Database=test;"
+        });
+        var latestNav = new Mock<IFundLatestNavService>();
+        latestNav
+            .Setup(s => s.GetLatestNavDatesAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new FundLatestNavDto("SE0000000001", "Example Index Fund", "AcmeCo", new DateOnly(2026, 11, 27))]);
+        builder.Services.AddSingleton(latestNav.Object);
 
         // Replace Entra's published signing keys with the test key; validation rules stay as configured.
         // Configure (not PostConfigure): runs before JwtBearer's own post-configure step, which then
@@ -291,5 +311,59 @@ public class EntraAuthenticationPipelineTests
 
         // Assert
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    // ─── GET /api/fund-nav/latest ────────────────────────────────────────────
+
+    [Test]
+    public async Task FundNavLatest_NoToken_Returns401()
+    {
+        // Arrange
+        var client = await StartServerAsync();
+
+        // Act
+        using var response = await client.GetAsync(FundNavLatestPath);
+
+        // Assert
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+    }
+
+    [Test]
+    public async Task FundNavLatest_AppTokenWithoutRole_Returns403()
+    {
+        // Arrange
+        var client = await StartServerAsync();
+        var token = _tokens.Create(Issuer, ClientId, TestEntraTokenFactory.AppClaims([]));
+
+        // Act
+        using var response = await GetAsync(client, FundNavLatestPath, "Bearer", token);
+
+        // Assert
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+    }
+
+    [Test]
+    public async Task FundNavLatest_AppTokenWithRole_Returns200WithContractJson()
+    {
+        // Arrange: managed identity of a background job, as FikaFinans calls it
+        var client = await StartServerAsync();
+        var token = _tokens.Create(Issuer, ClientId, TestEntraTokenFactory.AppClaims(["Funds.Read"]));
+
+        // Act
+        using var response = await GetAsync(client, FundNavLatestPath, "Bearer", token);
+
+        // Assert
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        using var json = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = json.RootElement;
+        var fund = root.GetProperty("funds")[0];
+        Assert.Multiple(() =>
+        {
+            Assert.That(root.GetProperty("readAt").GetString(), Does.EndWith("Z"));
+            Assert.That(fund.GetProperty("isin").GetString(), Is.EqualTo("SE0000000001"));
+            Assert.That(fund.GetProperty("name").GetString(), Is.EqualTo("Example Index Fund"));
+            Assert.That(fund.GetProperty("companyName").GetString(), Is.EqualTo("AcmeCo"));
+            Assert.That(fund.GetProperty("navDate").GetString(), Is.EqualTo("2026-11-27"));
+        });
     }
 }
