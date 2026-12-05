@@ -33,10 +33,38 @@ Every `/api/funds` endpoint is a POST write, while `/api/ask` and `/api/ownershi
 | --- | --- | --- |
 | Key Vault secret | No. Key Vault auto-rotates only cryptographic *keys*, not secrets. Secret rotation needs your own Function plus Event Grid `SecretNearExpiry`, and every client still needs the new value. | Many moving parts, still a shared secret |
 | **Microsoft Entra ID tokens** | Yes. Tokens live about an hour and refresh silently. Nothing is stored. | **Preferred** |
-| App Service Easy Auth | Yes | Applies to the whole app, but `/api/ask` must stay anonymous |
+| App Service Easy Auth | Yes | Can keep `/api/ask` open, but has no app-role check (see below) |
 
 > [!TIP]
 > The best rotation is no secret at all. The backend already uses `DefaultAzureCredential` for SQL and Cosmos, so this applies the same passwordless idea to our own API.
+
+### Easy Auth, rechecked (2026-12-05)
+
+An earlier version of this note said Easy Auth applies to the whole app. That is wrong. Two ways keep public endpoints open:
+
+- **Allow unauthenticated requests**: Easy Auth checks a token when one is sent and passes the caller's identity on in headers. Requests without a token still reach the app, which decides what to allow.
+- **Require authentication + `excludedPaths`**: every path requires sign-in except the listed ones (`/api/ask`, `/api/ownership-flow`, `/health/*`). Set in `authsettingsV2.globalValidation.excludedPaths` or in a config file.
+
+Its built-in checks (`defaultAuthorizationPolicy`) filter only by:
+
+- `allowedApplications`: the calling app's client ID (`azp` / `appid` claim)
+- `allowedPrincipals.identities`: an allowlist of user or app object IDs (`oid`), 500 characters in total
+- `WEBSITE_AUTH_AAD_ALLOWED_TENANTS`: up to 10 tenant IDs
+
+App roles like `Funds.Write` are not checked. The app has to read the Base64-encoded `X-MS-CLIENT-PRINCIPAL` header itself, and some claim names are renamed in it (for example `tid` becomes a long URI).
+
+| | Easy Auth | JWT validation in our code |
+| --- | --- | --- |
+| Keeps `/api/ask` open | ✅ | ✅ |
+| Role check (`Funds.Write`) | Our own code against `X-MS-CLIENT-PRINCIPAL` | `[Authorize(Policy = "FundsWrite")]` |
+| Local dev | Doesn't run on localhost, so the header has to be faked | Same behavior locally and in Azure |
+| Unit tests | Harder (header set only by the platform) | Standard policy tests |
+| ApiKey + Bearer overlap | Split between platform and code | ASP.NET Core schemes plus a selector |
+| Tied to App Service | Yes | No |
+
+**Verdict:** a valid option for "only me" access with no roles: `allowedPrincipals.identities` plus `excludedPaths`, and no code at all. Since we want roles, local testing and a gradual migration, JWT validation in our own code stays preferred.
+
+Sources: [Auth overview](https://learn.microsoft.com/azure/app-service/overview-authentication-authorization), [Entra provider: authorize requests](https://learn.microsoft.com/azure/app-service/configure-authentication-provider-aad#authorize-requests), [User identities](https://learn.microsoft.com/azure/app-service/configure-authentication-user-identities), [File-based config](https://learn.microsoft.com/azure/app-service/configure-authentication-file-based).
 
 ## Concepts
 
