@@ -391,6 +391,7 @@ builder.Services.AddScoped<IFundCountryAllocationRepository, EfCoreFundCountryAl
 builder.Services.AddScoped<IFundSectorAllocationRepository, EfCoreFundSectorAllocationRepository>();
 builder.Services.AddScoped<IFundSyncService, FundSyncService>();
 builder.Services.AddScoped<IOwnershipFlowService, OwnershipFlowService>();
+builder.Services.AddScoped<IFundLatestNavService, FundLatestNavService>();
 // Singleton: caches the parsed methods.json between requests
 builder.Services.AddSingleton<IFundClusterFiles, FundClusterFiles>();
 builder.Services.AddMemoryCache();
