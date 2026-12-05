@@ -188,7 +188,6 @@ Open [http://localhost:3000](http://localhost:3000)
 ├── docs/                   # Guides
 │   ├── AZURE-DEPLOYMENT.md
 │   └── SECRETS-MANAGEMENT.md
-├── Status.md               # Implementation progress tracker
 └── azure-setup.sh          # Azure deployment script
 ```
 
@@ -250,7 +249,6 @@ See [Azure Deployment Guide](docs/AZURE-DEPLOYMENT.md) for complete documentatio
 | [PdfTextExtractor](PdfTextExtractor/ReadMe.Md) | PDF extraction library (native + OCR) |
 | [YieldRaccoon](YieldRaccoon/README.md) | Fund price crawler desktop app |
 | [FundClustering](FundClustering/README.md) | Fund clustering pipeline, output format and viewer |
-| [Project Status](Status.md) | Implementation progress |
 
 ---
 

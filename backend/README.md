@@ -703,4 +703,3 @@ Or in Azure: `BackendOptions__AllowedOrigins__0`, `BackendOptions__AllowedOrigin
 
 - **[Configuration & Secrets Guide](../docs/SECRETS-MANAGEMENT.md)** — All environment variables, API keys, and settings
 - **[Azure Deployment Guide](../docs/AZURE-DEPLOYMENT.md)** — Complete guide for deploying to Azure App Service
-- **[Project Status](../Status.md)** — Overall project progress and implementation status

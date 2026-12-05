@@ -19,36 +19,9 @@ Applies to all `*.md` files (root, `docs/`, `YieldRaccoon/docs/`, READMEs). Test
 
 Why: this repo is public. Naming specific real companies in committed documentation could give the impression of endorsement or implicate them in scraping-related discussion.
 
-**🚨 MANDATORY:** All implementation work requires updating [Status.md](Status.md). This is **NOT OPTIONAL** and is part of the Definition of Done. See workflow below.
+## Working Guidelines
 
-## 🚨 MANDATORY WORKFLOW: Status.md Updates
-
-REQUIRED FOR EVERY IMPLEMENTATION TASK - NOT OPTIONAL
-
-Source of truth for project status: **[Status.md](Status.md)**
-
-### Before Starting ANY Work
-
-- [ ] Read the relevant README.md file(s) for the component you're working on — they contain important context, architecture details, and setup instructions
-- [ ] Read Status.md to understand what's implemented, in-progress, or planned
-- [ ] Check if your feature/task is already listed in Status.md
-- [ ] **Avoid duplicating work:** If listed as ✅ or ⏳, do not restart from scratch
-- [ ] If starting new work listed in Status.md: Update status from ❌/⏳ to ⏳ (in progress)
-- [ ] If new work not in Status.md: Add entry with ⏳ status before implementing
-
-### After Completing ANY Work
-
-- [ ] Update Status.md status from ⏳ to ✅
-- [ ] Document what was implemented in the Notes column
-- [ ] Update "Last Updated" timestamp at top of Status.md (format: YYYY-MM-DD)
-- [ ] Verify Status.md accurately reflects actual codebase state
-
-### ⚠️ CRITICAL Definition of Done
-
-**A task is NOT complete until Status.md is updated.** Status.md is the source of truth and must stay synchronized with the codebase at all times.
-
-### Additional Guidance
-
+- Before starting work on a component, read its README.md file(s) — they contain important context, architecture details, and setup instructions
 - Keep costs low: When suggesting infrastructure, prioritize free/low-cost options (Azure free tier, free APIs). Only suggest paid upgrades if strictly necessary and mention the cost impact.
 
 ## Project Overview
@@ -65,7 +38,6 @@ Fund Factsheet Q&A Generator - A full-stack RAG application enabling semantic se
 
 | Document | Description |
 | ---------- | ------------- |
-| [Status.md](Status.md) | Implementation progress tracker (check first!) |
 | [README.md](README.md) | Project overview, quick start, architecture |
 | [Configuration & Secrets](docs/SECRETS-MANAGEMENT.md) | Environment variables, API keys, settings |
 | [Azure Deployment](docs/AZURE-DEPLOYMENT.md) | Production deployment guide |
