@@ -42,6 +42,8 @@ Fund Factsheet Q&A Generator - A full-stack RAG application enabling semantic se
 | [Configuration & Secrets](docs/SECRETS-MANAGEMENT.md) | Environment variables, API keys, settings |
 | [Azure Deployment](docs/AZURE-DEPLOYMENT.md) | Production deployment guide |
 | [Backend API](backend/README.md) | API endpoints and configuration |
+| [Backend Auth Overview](docs/BackendAuthOverview.md) | Entra ID auth design, API registration setup, lessons learned |
+| [Entra Client Integration](docs/ENTRA-CLIENT-INTEGRATION.md) | How another app gets a token and calls Entra-protected endpoints |
 | [Frontend](frontend/README.md) | Development and testing |
 | [Preprocessor](Preprocessor/README.md) | Embedding generation and providers |
 | [PdfTextExtractor](PdfTextExtractor/ReadMe.Md) | PDF extraction library (native + OCR) |
@@ -107,6 +109,7 @@ dotnet publish Backend.API/Backend.API.csproj --configuration Release --output .
 - `POST /api/ask` - Ask a question (`{ "question": "..." }`)
 - `GET /health/live` - Liveness probe
 - `GET /health/ready` - Readiness probe
+- `GET /api/entra/whoami` - Entra ID test endpoint (Bearer token with `Funds.Read`), returns caller, roles and scopes
 - `GET /swagger` - API documentation (development only)
 
 ### Frontend
@@ -187,6 +190,7 @@ PDF Files → Preprocessor → embeddings.json → Backend → Frontend
 - `BackendOptions:OpenAIChatModel` - OpenAI chat model (default: "gpt-4.1-mini")
 - `BackendOptions:GroqApiKey` - Groq API key for LLM (only if using Groq provider)
 - `BackendOptions:EmbeddingsFilePath` - Path to embeddings.json (default: `Data/embeddings.json`)
+- `Entra:TenantId`, `Entra:ClientId` - Entra ID token validation (identifiers, not secrets; empty = Entra endpoints return 401)
 
 **Frontend config** (`.env.local`):
 
@@ -205,7 +209,9 @@ PDF Files → Preprocessor → embeddings.json → Backend → Frontend
 
 4. **CORS:** Backend allows localhost:3000, localhost:3001 for development.
 
-5. **Target Frameworks:** All .NET projects target .NET 10 (`net10.0` / `net10.0-windows10.0.26100.0` for WPF), CI uses `DOTNET_VERSION: 10.0.x`, and the Azure App Service runtime is `DOTNETCORE|10.0`. Keep the backend's target framework, the workflows, and the App Service runtime in sync — a framework-dependent build won't start on an older runtime.
+5. **Two auth mechanisms side by side:** `/api/funds/*` and `/api/embeddings/*` use the shared API key (`ApiKeyAuthenticationMiddleware`, `Authorization: ApiKey <key>`). New protected endpoints use Microsoft Entra ID with `[Authorize(Policy = EntraPolicies.<Name>)]` (`backend/Backend.API/Authorization/`). Put Entra endpoints **outside** `/api/funds/*` and `/api/embeddings/*`, or the API key middleware rejects them. Endpoints without `[Authorize]` stay public; don't add a fallback policy. Auth class names start with `Entra`. Each permission is an app role (`Funds.Read`) plus a delegated scope with a `.Delegated` suffix (Entra rejects a scope with the same value as a role).
+
+6. **Target Frameworks:** All .NET projects target .NET 10 (`net10.0` / `net10.0-windows10.0.26100.0` for WPF), CI uses `DOTNET_VERSION: 10.0.x`, and the Azure App Service runtime is `DOTNETCORE|10.0`. Keep the backend's target framework, the workflows, and the App Service runtime in sync — a framework-dependent build won't start on an older runtime.
 
 ## Testing Guidelines
 

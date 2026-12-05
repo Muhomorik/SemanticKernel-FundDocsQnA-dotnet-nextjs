@@ -300,6 +300,15 @@ All configuration is in `appsettings.json` under `BackendOptions`. See **[Config
 | `AzureSqlConnectionString` | — | Azure SQL connection string (enables FundDataPlugin) |
 | `AllowedOrigins` | `["localhost:3000","localhost:3001"]` | CORS allowed origins |
 
+Microsoft Entra ID settings live in their own `Entra` section (not secrets, but keep them out of the public repo: user-secrets locally, App Service settings in Azure):
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `Entra:TenantId` | — | Directory (tenant) ID that issues the tokens |
+| `Entra:ClientId` | — | Application (client) ID of the backend API app registration |
+
+When either is empty, Entra-protected endpoints return `401`.
+
 ## LLM Providers
 
 ### OpenAI (Default, Recommended)
@@ -414,6 +423,20 @@ Authorization: ApiKey <your-api-key>
 
 The middleware uses constant-time comparison to prevent timing attacks.
 
+### Microsoft Entra ID Authentication
+
+New protected endpoints use Entra ID access tokens instead of the API key:
+
+```plaintext
+Authorization: Bearer <access token>
+```
+
+- Tokens are validated offline (signature, tenant, audience, expiry) with keys from the tenant's OpenID metadata.
+- Permissions are checked per endpoint with `[Authorize(Policy = EntraPolicies.FundsRead)]`. A user token needs the app role `Funds.Read` **and** the delegated scope `Funds.Read.Delegated`; an app-only token (background job, managed identity) needs the role only.
+- Endpoints without `[Authorize]` stay public, and the API key endpoints are unchanged. Keep Entra endpoints outside `/api/funds/*` and `/api/embeddings/*`, which the API key middleware guards.
+
+Calling these endpoints from another app (registration, credentials, code, troubleshooting): [ENTRA-CLIENT-INTEGRATION.md](../docs/ENTRA-CLIENT-INTEGRATION.md). Background, API registration setup and lessons learned: [BackendAuthOverview.md](../docs/BackendAuthOverview.md).
+
 ### Input Validation
 
 - **Question length:** 3–500 characters (model validation)
@@ -504,6 +527,34 @@ data: {}
 | `GET /health/ready` | Readiness probe — embeddings loaded, dependencies available? |
 
 Both return `200 OK` with "Healthy" or `503 Service Unavailable`. When Cosmos DB or Azure SQL are configured, `/health/ready` includes connectivity checks.
+
+### GET /api/entra/whoami
+
+Test endpoint for the Entra ID setup: returns who the backend thinks is calling. Requires an Entra token with `Funds.Read` (see [Microsoft Entra ID Authentication](#microsoft-entra-id-authentication)).
+
+```bash
+TOKEN=$(az account get-access-token --scope "api://<client-id>/Funds.Read.Delegated" --query accessToken -o tsv)
+curl -H "Authorization: Bearer $TOKEN" http://localhost:5000/api/entra/whoami
+```
+
+```json
+{
+  "callerType": "user",
+  "objectId": "<your user object id>",
+  "clientAppId": "04b07795-8ddb-461a-bbee-02f9e1bf7b46",
+  "userName": "user@example.com",
+  "roles": ["Funds.Read"],
+  "scopes": ["Funds.Read.Delegated"]
+}
+```
+
+| Status | Description |
+| --- | --- |
+| `200 OK` | Valid token with the permission |
+| `401 Unauthorized` | No token, invalid token, or Entra not configured |
+| `403 Forbidden` | Valid token without the role or scope |
+
+The Azure CLI must be an authorized client application of the API registration for `az account get-access-token` to work.
 
 ### POST /api/funds/list
 
@@ -637,7 +688,7 @@ flowchart TB
 
 **Infrastructure Layer** (`Infrastructure/`) — Implements domain interfaces with external dependencies: LLM providers (OpenAiProvider, GroqProvider), repositories (FileBasedDocumentRepository, CosmosDbDocumentRepository), search (InMemorySemanticSearch, CosmosDbSemanticSearch), fund data (EF Core repositories, FundDataDbContext), and the FundDataPlugin (6 KernelFunctions querying Azure SQL via IDbContextFactory).
 
-**Presentation Layer** (`Controllers/`) — Thin controllers: AskController, FundsController, EmbeddingsController. ApiKeyAuthenticationMiddleware protects fund + embedding endpoints. No business logic.
+**Presentation Layer** (`Controllers/`) — Thin controllers: AskController, FundsController, EmbeddingsController, EntraAuthController. ApiKeyAuthenticationMiddleware protects fund + embedding endpoints; Entra ID policies (`Authorization/`) protect endpoints marked with `[Authorize]`. No business logic.
 
 ## Testing
 

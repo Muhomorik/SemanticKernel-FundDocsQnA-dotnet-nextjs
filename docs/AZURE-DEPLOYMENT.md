@@ -653,6 +653,10 @@ Set in Azure Portal → App Service → Configuration → Application settings:
 | `EMBEDDINGS_PATH` | `/home/site/wwwroot/Data/embeddings.json` | Manual |
 | `KEY_VAULT_NAME` | `kv-funddocs-XXXX` | From setup script |
 | `APPLICATIONINSIGHTS_CONNECTION_STRING` | Auto-set | From setup script |
+| `Entra__TenantId` | Your Entra tenant ID | Manual (optional) |
+| `Entra__ClientId` | Backend API app registration client ID | Manual (optional) |
+
+The two `Entra__*` settings enable Microsoft Entra ID token validation for Entra-protected endpoints. They are identifiers, not secrets. Without them, those endpoints return `401` and the rest of the API is unaffected. See [Microsoft Entra ID in SECRETS-MANAGEMENT.md](SECRETS-MANAGEMENT.md#microsoft-entra-id-backend-api-registration) and [BackendAuthOverview.md](BackendAuthOverview.md).
 
 ### Health Check Configuration
 
