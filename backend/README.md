@@ -556,6 +556,48 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:5000/api/entra/whoami
 
 The Azure CLI must be an authorized client application of the API registration for `az account get-access-token` to work.
 
+### GET /api/fund-nav/latest
+
+Latest NAV date of every fund that has at least one NAV record, read from Azure SQL. It's meant for other apps, for example a background job that re-processes funds whose NAV date moved. Read-only, returns no NAV values, and has no paging (the list holds dozens to hundreds of funds). Requires an Entra token with `Funds.Read`. A managed identity requests `api://<client-id>/.default` (see [Microsoft Entra ID Authentication](#microsoft-entra-id-authentication)).
+
+| Query parameter | Required | Description |
+| --- | --- | --- |
+| `company` | No | Company name, exact match, case-insensitive. Missing or empty returns all companies. |
+
+```bash
+TOKEN=$(az account get-access-token --scope "api://<client-id>/Funds.Read.Delegated" --query accessToken -o tsv)
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:5000/api/fund-nav/latest?company=Example%20Asset%20Mgmt"
+```
+
+```json
+{
+  "readAt": "2026-12-05T08:04:00Z",
+  "funds": [
+    {
+      "isin": "SE0000000001",
+      "name": "Example Index Fund",
+      "companyName": "Example Asset Mgmt",
+      "navDate": "2026-11-27"
+    }
+  ]
+}
+```
+
+- `readAt`: when the server read the data (UTC).
+- `funds`: possibly empty, never null, ordered by ISIN. Funds without a NAV date are left out.
+- `navDate`: the latest `FundHistoryRecords.NavDate` of the fund, `yyyy-MM-dd`.
+- `name` and `companyName` are `""` when unknown.
+
+| Status | Description |
+| --- | --- |
+| `200 OK` | Funds with their latest NAV date |
+| `401 Unauthorized` | No token, invalid token, or Entra not configured |
+| `403 Forbidden` | Valid token without the role (or, for a user token, the scope) |
+| `500 Internal Server Error` | The data could not be read; no partial list |
+| `503 Service Unavailable` | Azure SQL not configured |
+
+The path is outside `/api/funds/*` on purpose: the API key middleware guards that prefix and would reject the Bearer token.
+
 ### POST /api/funds/list
 
 Batch sync fund profiles from YieldRaccoon. Requires API key.

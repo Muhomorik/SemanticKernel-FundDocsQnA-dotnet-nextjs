@@ -29,7 +29,7 @@ sequenceDiagram
 
 | Permission | App role (`roles` claim) | Delegated scope (`scp` claim) | Endpoints |
 | --- | --- | --- | --- |
-| Read fund data | `Funds.Read` | `Funds.Read.Delegated` | `GET /api/entra/whoami` (test endpoint) |
+| Read fund data | `Funds.Read` | `Funds.Read.Delegated` | `GET /api/fund-nav/latest`, `GET /api/entra/whoami` (test endpoint) |
 
 What each kind of caller needs:
 

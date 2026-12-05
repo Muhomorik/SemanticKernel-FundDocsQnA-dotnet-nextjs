@@ -110,6 +110,7 @@ dotnet publish Backend.API/Backend.API.csproj --configuration Release --output .
 - `GET /health/live` - Liveness probe
 - `GET /health/ready` - Readiness probe
 - `GET /api/entra/whoami` - Entra ID test endpoint (Bearer token with `Funds.Read`), returns caller, roles and scopes
+- `GET /api/fund-nav/latest?company=` - Latest NAV date per fund (Bearer token with `Funds.Read`), read-only, for other apps
 - `GET /swagger` - API documentation (development only)
 
 ### Frontend

@@ -268,6 +268,7 @@ Current setup is all free: App Service F1, Static Web Apps Free, SQL Free, Cosmo
 ## Suggested order
 
 0. ✅ Backend: Entra token validation, `Funds.Read` policy, `whoami` test endpoint (existing endpoints unchanged).
+   - ✅ First real Entra endpoint: `GET /api/fund-nav/latest`, read-only, called by a background job with a managed identity.
 1. Backend: accept both `ApiKey` and `Bearer`, and log scheme plus client.
 2. Clients send `User-Agent`. Preprocessor uses `az login` (A), YieldRaccoon gets its own sign-in (B).
 3. Watch App Insights, then remove `EmbeddingApiKey` and the middleware.
