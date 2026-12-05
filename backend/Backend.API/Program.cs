@@ -2,6 +2,7 @@ using Azure.Monitor.OpenTelemetry.AspNetCore;
 
 using Backend.API.ApplicationCore.Configuration;
 using Backend.API.ApplicationCore.Services;
+using Backend.API.Authorization;
 using Backend.API.Configuration;
 using Backend.API.Domain.FundData.Interfaces;
 using Backend.API.Domain.Interfaces;
@@ -489,6 +490,17 @@ builder.Services.AddRateLimiter(options =>
     };
 });
 
+// Microsoft Entra ID token validation for endpoints with [Authorize(Policy = ...)]
+// Additive: endpoints without [Authorize] and the API key middleware are unaffected.
+// TenantId/ClientId are not secrets; when either is empty, Entra-protected endpoints return 401.
+var entraOptions = builder.Configuration
+    .GetSection(EntraOptions.SectionName)
+    .Get<EntraOptions>() ?? new EntraOptions();
+builder.Services.AddEntraAuthentication(entraOptions);
+Console.WriteLine(entraOptions.IsEnabled
+    ? $"Entra ID: Enabled (issuer {entraOptions.Issuer})"
+    : "Entra ID: Not configured (Entra-protected endpoints will return 401)");
+
 // Kestrel request limits - DoS protection against large payloads
 builder.Services.Configure<Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServerOptions>(options =>
 {
@@ -591,6 +603,9 @@ if (backendOptions.VectorStorageType == VectorStorageType.CosmosDb || hasAzureSq
 {
     app.UseMiddleware<ApiKeyAuthenticationMiddleware>();
 }
+
+// Entra ID bearer tokens (sets User for [Authorize] endpoints)
+app.UseAuthentication();
 
 // Authorization middleware (currently no auth, but prepared for future)
 app.UseAuthorization();
