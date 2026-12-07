@@ -1,7 +1,7 @@
 ---
 title: Backend auth overview
 created: 2026-11-01
-status: exploring
+status: in progress
 tags:
   - auth
   - entra-id
@@ -12,8 +12,43 @@ tags:
 
 # Backend auth overview
 
-> [!NOTE] Exploration, not a plan
-> Notes from a design discussion about replacing the shared backend API key. Nothing here is implemented yet.
+> [!NOTE] Partly implemented
+> Started as notes from a design discussion about replacing the shared backend API key. The first piece is built: Entra ID token validation with one read permission and a test endpoint (see [Implemented so far](#implemented-so-far)). The existing API key endpoints are unchanged.
+
+## Implemented so far
+
+**Entra side** (portal, done once):
+
+| Item | Value |
+| --- | --- |
+| App registration | `Fund Insights API`, single tenant, Application ID URI `api://<client-id>` |
+| App role | `Funds.Read`, member types Users/Groups + Applications |
+| Delegated scope | `Funds.Read.Delegated`, Admins only |
+| Enterprise app | Assignment required = Yes, role assigned to our user |
+| Authorized client | Azure CLI (`04b07795-8ddb-461a-bbee-02f9e1bf7b46`), for testing |
+| Manifest | `requestedAccessTokenVersion: 2` |
+
+**Backend side** (`backend/Backend.API/Authorization/`):
+
+- `EntraOptions` (`Entra:TenantId`, `Entra:ClientId`). Not secrets. When either is empty, Entra endpoints return 401.
+- JwtBearer validates signature, issuer (`https://login.microsoftonline.com/<tenant>/v2.0`), audience (client ID or `api://<client-id>`) and expiry. Signing keys are downloaded once from the tenant metadata.
+- `EntraPermissionAuthorizationHandler`: a user token needs the role **and** the scope; an app-only token needs the role and `idtyp=app`.
+- Policy `EntraPolicies.FundsRead`, used as `[Authorize(Policy = EntraPolicies.FundsRead)]`.
+- Test endpoint `GET /api/entra/whoami` returns caller type, `oid`, `azp`, roles and scopes.
+- Additive only: endpoints without `[Authorize]` stay public, the API key middleware is untouched.
+
+Verified on localhost with a real token from `az account get-access-token --scope api://<client-id>/Funds.Read.Delegated`: 401 without a token, 200 with the expected roles and scopes.
+
+### Lessons learned
+
+- **A scope can't have the same value as an app role.** The portal rejects it with "It contains duplicate value". Scopes get a `.Delegated` suffix (`Funds.Read` role, `Funds.Read.Delegated` scope), and the backend checks both names separately.
+- **Check that portal saves actually stuck.** The Application ID URI and the manifest token version both silently stayed unset the first time. `az ad app show --id <client-id> --query "{uri: identifierUris, v: api.requestedAccessTokenVersion}"` shows the real state.
+- **Token version `null` means v1 tokens** with a different issuer, which our backend rejects (401). Set `requestedAccessTokenVersion` to `2`.
+- **v2 tokens carry the client ID GUID as `aud`**, not the `api://` URI. The backend accepts both.
+- **`idtyp=app` is emitted by default in app-only tokens**, and `scp` only in user tokens, so the handler can tell them apart without optional claims.
+- **Entra ID Free can't assign roles to groups** (needs P1). Assign individual users.
+- **Keep Entra endpoints outside `/api/funds/*` and `/api/embeddings/*`.** The API key middleware guards those paths and would reject Bearer requests before Entra sees them.
+- The "Authorized client applications" button stays disabled until at least one scope exists.
 
 ## Problem
 
@@ -33,10 +68,38 @@ Every `/api/funds` endpoint is a POST write, while `/api/ask` and `/api/ownershi
 | --- | --- | --- |
 | Key Vault secret | No. Key Vault auto-rotates only cryptographic *keys*, not secrets. Secret rotation needs your own Function plus Event Grid `SecretNearExpiry`, and every client still needs the new value. | Many moving parts, still a shared secret |
 | **Microsoft Entra ID tokens** | Yes. Tokens live about an hour and refresh silently. Nothing is stored. | **Preferred** |
-| App Service Easy Auth | Yes | Applies to the whole app, but `/api/ask` must stay anonymous |
+| App Service Easy Auth | Yes | Can keep `/api/ask` open, but has no app-role check (see below) |
 
 > [!TIP]
 > The best rotation is no secret at all. The backend already uses `DefaultAzureCredential` for SQL and Cosmos, so this applies the same passwordless idea to our own API.
+
+### Easy Auth, rechecked (2026-12-05)
+
+An earlier version of this note said Easy Auth applies to the whole app. That is wrong. Two ways keep public endpoints open:
+
+- **Allow unauthenticated requests**: Easy Auth checks a token when one is sent and passes the caller's identity on in headers. Requests without a token still reach the app, which decides what to allow.
+- **Require authentication + `excludedPaths`**: every path requires sign-in except the listed ones (`/api/ask`, `/api/ownership-flow`, `/health/*`). Set in `authsettingsV2.globalValidation.excludedPaths` or in a config file.
+
+Its built-in checks (`defaultAuthorizationPolicy`) filter only by:
+
+- `allowedApplications`: the calling app's client ID (`azp` / `appid` claim)
+- `allowedPrincipals.identities`: an allowlist of user or app object IDs (`oid`), 500 characters in total
+- `WEBSITE_AUTH_AAD_ALLOWED_TENANTS`: up to 10 tenant IDs
+
+App roles like `Funds.Write` are not checked. The app has to read the Base64-encoded `X-MS-CLIENT-PRINCIPAL` header itself, and some claim names are renamed in it (for example `tid` becomes a long URI).
+
+| | Easy Auth | JWT validation in our code |
+| --- | --- | --- |
+| Keeps `/api/ask` open | ✅ | ✅ |
+| Role check (`Funds.Write`) | Our own code against `X-MS-CLIENT-PRINCIPAL` | `[Authorize(Policy = "FundsWrite")]` |
+| Local dev | Doesn't run on localhost, so the header has to be faked | Same behavior locally and in Azure |
+| Unit tests | Harder (header set only by the platform) | Standard policy tests |
+| ApiKey + Bearer overlap | Split between platform and code | ASP.NET Core schemes plus a selector |
+| Tied to App Service | Yes | No |
+
+**Verdict:** a valid option for "only me" access with no roles: `allowedPrincipals.identities` plus `excludedPaths`, and no code at all. Since we want roles, local testing and a gradual migration, JWT validation in our own code stays preferred.
+
+Sources: [Auth overview](https://learn.microsoft.com/azure/app-service/overview-authentication-authorization), [Entra provider: authorize requests](https://learn.microsoft.com/azure/app-service/configure-authentication-provider-aad#authorize-requests), [User identities](https://learn.microsoft.com/azure/app-service/configure-authentication-user-identities), [File-based config](https://learn.microsoft.com/azure/app-service/configure-authentication-file-based).
 
 ## Concepts
 
@@ -204,6 +267,8 @@ Current setup is all free: App Service F1, Static Web Apps Free, SQL Free, Cosmo
 
 ## Suggested order
 
+0. ✅ Backend: Entra token validation, `Funds.Read` policy, `whoami` test endpoint (existing endpoints unchanged).
+   - ✅ First real Entra endpoint: `GET /api/fund-nav/latest`, read-only, called by a background job with a managed identity.
 1. Backend: accept both `ApiKey` and `Bearer`, and log scheme plus client.
 2. Clients send `User-Agent`. Preprocessor uses `az login` (A), YieldRaccoon gets its own sign-in (B).
 3. Watch App Insights, then remove `EmbeddingApiKey` and the middleware.
@@ -211,5 +276,6 @@ Current setup is all free: App Service F1, Static Web Apps Free, SQL Free, Cosmo
 
 ## Related
 
+- [ENTRA-CLIENT-INTEGRATION.md](ENTRA-CLIENT-INTEGRATION.md): how a client app gets a token and calls the API
 - [SECRETS-MANAGEMENT.md](SECRETS-MANAGEMENT.md)
 - [AZURE-DEPLOYMENT.md](AZURE-DEPLOYMENT.md)

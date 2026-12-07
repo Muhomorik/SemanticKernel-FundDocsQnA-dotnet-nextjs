@@ -73,6 +73,20 @@ Content-Type: application/json
 
 ###
 
+### GET /api/fund-nav/latest - Latest NAV date per fund (Entra, Funds.Read)
+# Token: az account get-access-token --scope "api://<client-id>/Funds.Read.Delegated" --query accessToken -o tsv
+@EntraToken = <paste access token>
+
+GET {{Backend.API_HostAddress}}/api/fund-nav/latest
+Authorization: Bearer {{EntraToken}}
+
+###
+
+GET {{Backend.API_HostAddress}}/api/fund-nav/latest?company=Example%20Asset%20Mgmt
+Authorization: Bearer {{EntraToken}}
+
+###
+
 ### GET /health/live - Liveness probe
 GET {{Backend.API_HostAddress}}/health/live
 

@@ -12,13 +12,14 @@
       "mcp__next-devtools__browser_eval"
     ],
     "deny": [
-      "Bash(git diff:*)",
       "Bash(git commit:*)",
-      "Bash(git log:*)",
-      "Bash(git show:*)",
       "Bash(git reflog:*)"
     ],
-    "ask": []
+    "ask": [
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)"
+    ]
   },
   "enableAllProjectMcpServers": true,
   "enabledMcpjsonServers": [

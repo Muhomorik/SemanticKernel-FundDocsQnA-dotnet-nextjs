@@ -33,23 +33,6 @@ A tool that analyzes investment fund factsheets (PRIIP/KID documents), generates
 
 ---
 
-## 🤖 For AI Agents
-
-**IMPORTANT:** Before implementing any changes, consult [Status.md](Status.md)
-
-- What features are already implemented
-- Current implementation status of each component
-- Known issues and limitations
-
-**Instructions for AI assistants:**
-
-1. **Before starting work:** Check [Status.md](Status.md) to verify feature status
-2. **During implementation:** Update status from ❌ to ⏳ (in progress)
-3. **After completion:** Update status to ✅ and document any new features or changes
-4. **Always maintain:** Keep Status.md synchronized with actual implementation state
-
----
-
 ## 📋 Overview
 
 A low-cost hobby project that enables semantic Q&A over PDF documents. Upload PDFs, generate embeddings locally, and ask questions in natural language.
@@ -205,7 +188,6 @@ Open [http://localhost:3000](http://localhost:3000)
 ├── docs/                   # Guides
 │   ├── AZURE-DEPLOYMENT.md
 │   └── SECRETS-MANAGEMENT.md
-├── Status.md               # Implementation progress tracker
 └── azure-setup.sh          # Azure deployment script
 ```
 
@@ -267,7 +249,6 @@ See [Azure Deployment Guide](docs/AZURE-DEPLOYMENT.md) for complete documentatio
 | [PdfTextExtractor](PdfTextExtractor/ReadMe.Md) | PDF extraction library (native + OCR) |
 | [YieldRaccoon](YieldRaccoon/README.md) | Fund price crawler desktop app |
 | [FundClustering](FundClustering/README.md) | Fund clustering pipeline, output format and viewer |
-| [Project Status](Status.md) | Implementation progress |
 
 ---
 

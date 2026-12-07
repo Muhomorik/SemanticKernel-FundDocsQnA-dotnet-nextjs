@@ -24,6 +24,8 @@
 | `KEY_VAULT_NAME`                       | Backend (Prod) | Azure Key Vault name         | -                      |
 | `APPLICATIONINSIGHTS_CONNECTION_STRING`| Backend (Prod) | Application Insights         | -                      |
 | `BackendOptions__AllowedOrigins__0`    | Backend (Prod) | First CORS allowed origin    | -                      |
+| `Entra__TenantId`                      | Backend (Prod) | Entra ID tenant for tokens   | - (Entra auth off)     |
+| `Entra__ClientId`                      | Backend (Prod) | Backend API app registration | - (Entra auth off)     |
 
 ### GitHub Secrets (CI/CD)
 
@@ -127,6 +129,34 @@ az keyvault secret set \
   --value "Server=tcp:<your-sql-server>.database.windows.net,1433;Database=<your-sql-database>;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False;"
 ```
 
+### Microsoft Entra ID (Backend API Registration)
+
+**Purpose:** Validate Entra ID access tokens on Entra-protected endpoints (`[Authorize(Policy = ...)]`, e.g. `GET /api/entra/whoami`). See [BackendAuthOverview.md](BackendAuthOverview.md) for the app registration setup.
+
+These are **identifiers, not secrets**: tokens are validated with Entra's public signing keys, so no client secret exists. Still keep them out of committed config, since the repo is public. When either is empty, Entra-protected endpoints return `401` and everything else works as before.
+
+| Key | Where to get |
+| --- | --- |
+| `Entra:TenantId` | Entra ID → Overview → Tenant ID (or `az account show --query tenantId -o tsv`) |
+| `Entra:ClientId` | App registrations → backend API → Application (client) ID |
+
+**Local Development:**
+
+```bash
+cd backend/Backend.API
+dotnet user-secrets set "Entra:TenantId" "<tenant-id>"
+dotnet user-secrets set "Entra:ClientId" "<backend-api-client-id>"
+```
+
+**Production (App Service settings):**
+
+```bash
+az webapp config appsettings set \
+  --name "<your-backend-app-service-name>" \
+  --resource-group "<your-resource-group>" \
+  --settings Entra__TenantId="<tenant-id>" Entra__ClientId="<backend-api-client-id>"
+```
+
 ---
 
 ## Environment Variables
@@ -180,6 +210,8 @@ These are set automatically by `azure-setup.sh` or can be configured in Azure Po
 | `KEY_VAULT_NAME` | `kv-funddocs-{id}` | Key Vault reference |
 | `APPLICATIONINSIGHTS_CONNECTION_STRING` | Auto-configured | Telemetry connection |
 | `BackendOptions__AllowedOrigins__0` | Your frontend URL | CORS allowed origin |
+| `Entra__TenantId` | Your Entra tenant ID | Entra ID token validation (optional) |
+| `Entra__ClientId` | Backend API app registration client ID | Entra ID token validation (optional) |
 
 **CORS Configuration:**
 

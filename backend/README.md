@@ -300,6 +300,15 @@ All configuration is in `appsettings.json` under `BackendOptions`. See **[Config
 | `AzureSqlConnectionString` | — | Azure SQL connection string (enables FundDataPlugin) |
 | `AllowedOrigins` | `["localhost:3000","localhost:3001"]` | CORS allowed origins |
 
+Microsoft Entra ID settings live in their own `Entra` section (not secrets, but keep them out of the public repo: user-secrets locally, App Service settings in Azure):
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `Entra:TenantId` | — | Directory (tenant) ID that issues the tokens |
+| `Entra:ClientId` | — | Application (client) ID of the backend API app registration |
+
+When either is empty, Entra-protected endpoints return `401`.
+
 ## LLM Providers
 
 ### OpenAI (Default, Recommended)
@@ -414,6 +423,20 @@ Authorization: ApiKey <your-api-key>
 
 The middleware uses constant-time comparison to prevent timing attacks.
 
+### Microsoft Entra ID Authentication
+
+New protected endpoints use Entra ID access tokens instead of the API key:
+
+```plaintext
+Authorization: Bearer <access token>
+```
+
+- Tokens are validated offline (signature, tenant, audience, expiry) with keys from the tenant's OpenID metadata.
+- Permissions are checked per endpoint with `[Authorize(Policy = EntraPolicies.FundsRead)]`. A user token needs the app role `Funds.Read` **and** the delegated scope `Funds.Read.Delegated`; an app-only token (background job, managed identity) needs the role only.
+- Endpoints without `[Authorize]` stay public, and the API key endpoints are unchanged. Keep Entra endpoints outside `/api/funds/*` and `/api/embeddings/*`, which the API key middleware guards.
+
+Calling these endpoints from another app (registration, credentials, code, troubleshooting): [ENTRA-CLIENT-INTEGRATION.md](../docs/ENTRA-CLIENT-INTEGRATION.md). Background, API registration setup and lessons learned: [BackendAuthOverview.md](../docs/BackendAuthOverview.md).
+
 ### Input Validation
 
 - **Question length:** 3–500 characters (model validation)
@@ -505,6 +528,76 @@ data: {}
 
 Both return `200 OK` with "Healthy" or `503 Service Unavailable`. When Cosmos DB or Azure SQL are configured, `/health/ready` includes connectivity checks.
 
+### GET /api/entra/whoami
+
+Test endpoint for the Entra ID setup: returns who the backend thinks is calling. Requires an Entra token with `Funds.Read` (see [Microsoft Entra ID Authentication](#microsoft-entra-id-authentication)).
+
+```bash
+TOKEN=$(az account get-access-token --scope "api://<client-id>/Funds.Read.Delegated" --query accessToken -o tsv)
+curl -H "Authorization: Bearer $TOKEN" http://localhost:5000/api/entra/whoami
+```
+
+```json
+{
+  "callerType": "user",
+  "objectId": "<your user object id>",
+  "clientAppId": "04b07795-8ddb-461a-bbee-02f9e1bf7b46",
+  "userName": "user@example.com",
+  "roles": ["Funds.Read"],
+  "scopes": ["Funds.Read.Delegated"]
+}
+```
+
+| Status | Description |
+| --- | --- |
+| `200 OK` | Valid token with the permission |
+| `401 Unauthorized` | No token, invalid token, or Entra not configured |
+| `403 Forbidden` | Valid token without the role or scope |
+
+The Azure CLI must be an authorized client application of the API registration for `az account get-access-token` to work.
+
+### GET /api/fund-nav/latest
+
+Latest NAV date of every fund that has at least one NAV record, read from Azure SQL. It's meant for other apps, for example a background job that re-processes funds whose NAV date moved. Read-only, returns no NAV values, and has no paging (the list holds dozens to hundreds of funds). Requires an Entra token with `Funds.Read`. A managed identity requests `api://<client-id>/.default` (see [Microsoft Entra ID Authentication](#microsoft-entra-id-authentication)).
+
+| Query parameter | Required | Description |
+| --- | --- | --- |
+| `company` | No | Company name, exact match, case-insensitive. Missing or empty returns all companies. |
+
+```bash
+TOKEN=$(az account get-access-token --scope "api://<client-id>/Funds.Read.Delegated" --query accessToken -o tsv)
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:5000/api/fund-nav/latest?company=Example%20Asset%20Mgmt"
+```
+
+```json
+{
+  "readAt": "2026-12-05T08:04:00Z",
+  "funds": [
+    {
+      "isin": "SE0000000001",
+      "name": "Example Index Fund",
+      "companyName": "Example Asset Mgmt",
+      "navDate": "2026-11-27"
+    }
+  ]
+}
+```
+
+- `readAt`: when the server read the data (UTC).
+- `funds`: possibly empty, never null, ordered by ISIN. Funds without a NAV date are left out.
+- `navDate`: the latest `FundHistoryRecords.NavDate` of the fund, `yyyy-MM-dd`.
+- `name` and `companyName` are `""` when unknown.
+
+| Status | Description |
+| --- | --- |
+| `200 OK` | Funds with their latest NAV date |
+| `401 Unauthorized` | No token, invalid token, or Entra not configured |
+| `403 Forbidden` | Valid token without the role (or, for a user token, the scope) |
+| `500 Internal Server Error` | The data could not be read; no partial list |
+| `503 Service Unavailable` | Azure SQL not configured |
+
+The path is outside `/api/funds/*` on purpose: the API key middleware guards that prefix and would reject the Bearer token.
+
 ### POST /api/funds/list
 
 Batch sync fund profiles from YieldRaccoon. Requires API key.
@@ -565,7 +658,7 @@ Serves the fund cluster map files from `Backend.API/Data/fund-clusters/` as-is. 
 | `GET /api/fund-clusters/funds` | `funds.json`: display data per fund |
 | `GET /api/fund-clusters/methods/{id}` | The method's file, e.g. `cosine.json` |
 
-`{id}` is looked up in `methods.json`, never used as a path. An unknown id returns `404`. A missing `methods.json` or `funds.json` returns `503`. To update the data, copy `FundClustering/output/*.json` into the folder.
+`{id}` is looked up in `methods.json`, never used as a path. An unknown id returns `404`. A missing `methods.json` or `funds.json` returns `503`. To update the data, copy one week's files from `FundClustering/output/` into the folder and rename `methods_<week>.json` → `methods.json` and `funds_<week>.json` → `funds.json`; method files keep their week-suffixed names, which the manifest lists.
 
 ## DDD Architecture
 
@@ -637,7 +730,7 @@ flowchart TB
 
 **Infrastructure Layer** (`Infrastructure/`) — Implements domain interfaces with external dependencies: LLM providers (OpenAiProvider, GroqProvider), repositories (FileBasedDocumentRepository, CosmosDbDocumentRepository), search (InMemorySemanticSearch, CosmosDbSemanticSearch), fund data (EF Core repositories, FundDataDbContext), and the FundDataPlugin (6 KernelFunctions querying Azure SQL via IDbContextFactory).
 
-**Presentation Layer** (`Controllers/`) — Thin controllers: AskController, FundsController, EmbeddingsController. ApiKeyAuthenticationMiddleware protects fund + embedding endpoints. No business logic.
+**Presentation Layer** (`Controllers/`) — Thin controllers: AskController, FundsController, EmbeddingsController, EntraAuthController. ApiKeyAuthenticationMiddleware protects fund + embedding endpoints; Entra ID policies (`Authorization/`) protect endpoints marked with `[Authorize]`. No business logic.
 
 ## Testing
 
@@ -703,4 +796,3 @@ Or in Azure: `BackendOptions__AllowedOrigins__0`, `BackendOptions__AllowedOrigin
 
 - **[Configuration & Secrets Guide](../docs/SECRETS-MANAGEMENT.md)** — All environment variables, API keys, and settings
 - **[Azure Deployment Guide](../docs/AZURE-DEPLOYMENT.md)** — Complete guide for deploying to Azure App Service
-- **[Project Status](../Status.md)** — Overall project progress and implementation status
