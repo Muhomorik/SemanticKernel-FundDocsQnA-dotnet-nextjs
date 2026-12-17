@@ -169,6 +169,43 @@ public class EfCoreFundProfileRepository_GetFundsOrderedByLastVisitAsyncTests
         Assert.That(result[0].HistoryRecordCount, Is.EqualTo(0));
     }
 
+    [Test]
+    [TestOf(nameof(EfCoreFundProfileRepository.GetFundsOrderedByLastVisitAsync))]
+    public async Task GetFundsOrderedByLastVisitAsync_SeveralFunds_EachGetsOwnHistoryCount()
+    {
+        // Arrange — visit times fix the order so each count can be checked by position
+        var now = DateTimeOffset.UtcNow;
+        await CreateProfileAsync(orderbookId: "OB-A", lastVisitedAt: now.AddHours(-3), historyRecordCount: 2);
+        await CreateProfileAsync(orderbookId: "OB-B", lastVisitedAt: now.AddHours(-2), historyRecordCount: 0);
+        await CreateProfileAsync(orderbookId: "OB-C", lastVisitedAt: now.AddHours(-1), historyRecordCount: 5);
+
+        // Act
+        var result = await _sut.GetFundsOrderedByLastVisitAsync();
+
+        // Assert
+        Assert.That(result.Select(r => r.HistoryRecordCount), Is.EqualTo(new[] { 2, 0, 5 }));
+    }
+
+    [Test]
+    [TestOf(nameof(EfCoreFundProfileRepository.GetFundsOrderedByLastVisitAsync))]
+    public async Task GetFundsOrderedByLastVisitAsync_FundsOutsideLimitOrStale_DoNotAffectReturnedCounts()
+    {
+        // Arrange — only OB-KEEP fits in the limit; the others have history that must not leak into it
+        var now = DateTimeOffset.UtcNow;
+        await CreateProfileAsync(orderbookId: "OB-KEEP", lastVisitedAt: now.AddHours(-2), historyRecordCount: 3);
+        await CreateProfileAsync(orderbookId: "OB-CUT", lastVisitedAt: now.AddHours(-1), historyRecordCount: 7);
+        await CreateProfileAsync(orderbookId: "OB-STALE", historyRecordCount: 4,
+            crawlerLastUpdatedAt: now.AddMonths(-2));
+
+        // Act
+        var result = await _sut.GetFundsOrderedByLastVisitAsync(limit: 1);
+
+        // Assert
+        Assert.That(result, Has.Count.EqualTo(1));
+        Assert.That(result[0].OrderBookId, Is.EqualTo(OrderBookId.Create("OB-KEEP")));
+        Assert.That(result[0].HistoryRecordCount, Is.EqualTo(3));
+    }
+
     #endregion
 
     #region Ordering

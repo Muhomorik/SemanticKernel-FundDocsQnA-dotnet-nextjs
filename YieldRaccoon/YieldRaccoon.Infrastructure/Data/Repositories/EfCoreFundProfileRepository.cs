@@ -75,25 +75,36 @@ public class EfCoreFundProfileRepository : IFundProfileRepository
             .Where(fp => fp.OrderbookId != null && fp.CrawlerLastUpdatedAt != null)
             .Select(fp => new
             {
-                Isin = fp.Id.Isin,
+                fp.Id,
                 OrderbookId = fp.OrderbookId!,
                 fp.Name,
-                HistoryRecordCount = fp.HistoryRecords.Count,
                 fp.AboutFundLastVisitedAt,
                 fp.CrawlerLastUpdatedAt
             })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return rows
+        var selected = rows
             .Where(f => f.CrawlerLastUpdatedAt >= staleCutoff)
             .OrderBy(f => f.AboutFundLastVisitedAt ?? DateTimeOffset.MinValue)
             .Take(limit)
+            .ToList();
+
+        // Count history only for the selected funds. Counting inside the projection above ran a
+        // COUNT(*) subquery for every fund (~1.8M history rows), most of them discarded right after.
+        var selectedIds = selected.Select(f => f.Id).ToList();
+        var historyCounts = await _context.FundHistoryRecords
+            .Where(h => selectedIds.Contains(h.IsinId))
+            .GroupBy(h => h.IsinId)
+            .Select(g => new { IsinId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.IsinId, x => x.Count, cancellationToken).ConfigureAwait(false);
+
+        return selected
             .Select(f => new AboutFundScheduleItem
             {
-                Isin = f.Isin,
+                Isin = f.Id.Isin,
                 OrderBookId = OrderBookId.Create(f.OrderbookId),
                 Name = f.Name,
-                HistoryRecordCount = f.HistoryRecordCount,
+                HistoryRecordCount = historyCounts.GetValueOrDefault(f.Id),
                 LastVisitedAt = f.AboutFundLastVisitedAt
             })
             .ToList();
