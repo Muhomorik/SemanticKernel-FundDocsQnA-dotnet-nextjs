@@ -29,7 +29,7 @@ namespace YieldRaccoon.Wpf.Services;
 public class WebView2AboutFundPageInteractor : IAboutFundPageInteractor, IDisposable
 {
     private const string SettingsButtonAriaLabel = "Grafinställningar";
-    private const string SekCheckboxText = "Utvecklingen i SEK";
+    private const string NavPriceCheckboxText = "Visa NAV-kurs";
     private const string CloseButtonAriaLabel = "Stäng";
     private const string TimePeriod1Month = "one_month";
     private const string TimePeriod3Months = "three_months";
@@ -118,10 +118,10 @@ public class WebView2AboutFundPageInteractor : IAboutFundPageInteractor, IDispos
             await Task.Delay(_options.PanelOpenDelayMs);
 
             // 3. Check if the checkbox element exists in the panel
-            var exists = await ElementExistsByTextAsync(SekCheckboxText);
+            var exists = await ElementExistsByTextAsync(NavPriceCheckboxText);
             if (!exists)
             {
-                _logger.Debug("'{0}' checkbox not found in settings panel — skipping click", SekCheckboxText);
+                _logger.Debug("'{0}' checkbox not found in settings panel — skipping click", NavPriceCheckboxText);
                 return false;
             }
 
@@ -129,14 +129,14 @@ public class WebView2AboutFundPageInteractor : IAboutFundPageInteractor, IDispos
             await Task.Delay(_options.PanelOpenDelayMs);
 
             // 5. Check if the checkbox is already checked — skip the click if so
-            var alreadyChecked = await IsCheckboxCheckedByTextAsync(SekCheckboxText);
+            var alreadyChecked = await IsCheckboxCheckedByTextAsync(NavPriceCheckboxText);
             if (alreadyChecked)
             {
                 _logger.Info("ActivateSekViewAsync: checkbox already checked — skipping toggle");
             }
             else
             {
-                var clicked = await ClickAncestorByTextAsync(SekCheckboxText, "label");
+                var clicked = await ClickAncestorByTextAsync(NavPriceCheckboxText, "label");
                 _logger.Info("ActivateSekViewAsync: {0}", clicked ? "checkbox clicked" : "click failed");
 
                 if (!clicked) return false;

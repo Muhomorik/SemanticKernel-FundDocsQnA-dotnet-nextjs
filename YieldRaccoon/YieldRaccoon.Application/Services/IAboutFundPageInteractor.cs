@@ -25,8 +25,8 @@ public interface IAboutFundPageInteractor
     TimeSpan GetMinimumDelay(AboutFundCollectionStepKind stepKind);
     
     /// <summary>
-    /// Opens the settings side panel and checks the "Utvecklingen i SEK" checkbox
-    /// to switch the chart to SEK-denominated view.
+    /// Opens the settings side panel and checks the "Visa NAV-kurs" checkbox
+    /// to switch the chart from percent change to NAV price per unit.
     /// </summary>
     /// <returns>
     /// <see langword="true"/> if the checkbox was found and clicked;
